@@ -70,3 +70,24 @@ td { white-space:nowrap; }
 .sign-in { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
 @media (max-width:900px) { .layout { grid-template-columns:180px minmax(0,1fr); } main { padding-inline:24px; } .stats { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:680px) { .layout { display:block; } aside { border-right:0; border-bottom:1px solid var(--border); gap:12px; padding:12px 15px; } nav { display:flex; flex-wrap:wrap; gap:3px; } nav button { padding:7px 6px; font-size:13px; gap:4px; } nav svg { width:15px; } .account { display:none; } aside:has(.text-button) .account { display:flex; } main { padding:24px 14px; } header { align-items:flex-start; flex-wrap:wrap; } .sim-grid { grid-template-columns:1fr; } .panel { padding:15px; } .demo-banner,.entry { flex-wrap:wrap; } }
+
+/* Personal dashboard */
+.wellness-hero { background:radial-gradient(ellipse at 86% 0%,#3d774b 0%,transparent 53%), #142b22; color:#f9fff6; border-radius:22px; padding:clamp(23px,4vw,47px); align-items:end; }
+.wellness-hero h1 { max-width:600px; }
+.wellness-hero p { color:#e0eddf; max-width:48ch; }
+.wellness-hero .hero-kicker { color:#d7f3a4; font-weight:700; margin:0 0 10px; }
+.wellness-hero .primary { background:#d7f3a4; color:#213522; }
+.wellness-hero .primary:hover { background:#e2ffc0; }
+.focus-grid, .insight-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.focus-option { border:1px solid var(--border); background:#f9fbf6; border-radius:12px; text-align:left; padding:14px; color:var(--green); display:grid; justify-items:start; gap:5px; }
+.focus-option.selected { border-color:#72906e; background:#edf4df; }
+.focus-option small,.insight-grid small,.insight-grid span { color:var(--muted); }
+.insight-grid { margin-top:18px; border-top:1px solid var(--border); padding-top:16px; }
+.insight-grid article { display:grid; gap:4px; }
+.insight-grid strong { font-size:clamp(18px,2.6vw,30px); }
+.age-lock { display:flex; align-items:center; gap:16px; }
+.age-lock label { max-width:150px; flex-shrink:0; }
+.sign-in p { flex-basis:100%; }
+@media (max-width:560px) { .focus-grid { grid-template-columns:1fr; } .insight-grid { grid-template-columns:1fr; gap:14px; } .age-lock { align-items:start; flex-direction:column; } .wellness-hero { align-items:start; } }
+.weekly-insight { display:flex; gap:10px; align-items:start; color:var(--green); background:#edf5e5; margin-top:18px; padding:12px; border-radius:10px; }
+.weekly-insight p { margin:3px 0 0; }

@@ -3,6 +3,7 @@
 !backend/
 !backend/__init__.py
 !backend/main.py
+!backend/cohorts.py
 !backend/schema.py
 !backend/train.py
 !scripts/

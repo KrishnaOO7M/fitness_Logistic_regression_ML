@@ -40,7 +40,7 @@ For frontend development, start the API as above and run `npm.cmd --prefix front
 
 ## Model and data
 
-The original notebook is at the repository root. Its CSV contained 100 records, and the notebook reported 19 correct predictions from one 20-row split. The notebook applied preprocessing before splitting and reported a convergence warning. The new trainer uses five stratified folds, fits preprocessing within each fold, scales numeric inputs, and compares accuracy and balanced accuracy with a majority baseline. The API serves the habits-and-age variant. The **Model** page reports the evaluation for the artifact loaded by the API.
+The original notebook is at the repository root. Its CSV contained 100 records, and the notebook reported 19 correct predictions from one 20-row split. The notebook applied preprocessing before splitting and reported a convergence warning. The new trainer uses five stratified folds, fits preprocessing within each fold, scales numeric inputs, and compares accuracy and balanced accuracy with a majority baseline. The API reports an all-ages evaluation and compares scenarios using models trained for their exact age. The **Model** page reports the evaluation for the artifact loaded by the API.
 
 `Fit_Status` is the classification target, with classes 0 (“Not Fit”) and 1 (“Fit”). Its definition and collection protocol were unavailable. Among the original rows with a recorded health score, scores for class 0 ended at 58 and scores for class 1 started at 60.5. This makes health score a strong potential proxy for the label. The app excludes it, gender, and user ID from the prediction form. The model compares submitted inputs against observed training ranges so users can see when a comparison involves extrapolation. A scenario illustrates the classifier’s behavior. The dataset cannot establish whether a change will improve someone's fitness.
 
@@ -74,3 +74,11 @@ React scenario simulator → FastAPI → scikit-learn pipeline → classificatio
 The included Dockerfile builds the web frontend, generates fictional training records, and trains the demo model inside the image. It leaves the training CSV, notebook, local model, and local environment files out of the image. Create a Render Blueprint backed by your Git repository to apply the free web service configuration in render.yaml. The service runs without Supabase credentials and saves check-ins in the visitor's browser. Free services can sleep between visits.
 
 For a local container test, use docker build -t fitness-habits . and docker run --rm -p 10000:10000 fitness-habits, then open http://localhost:10000.
+
+### Account history and exact-age comparisons
+
+The dashboard offers three personal focus modes, a seven-day activity summary, trends, and a check-in streak. Visitors can use the example history without creating an account. Signed-in users see their own Supabase check-ins and their dashboard focus across devices.
+
+For Render, add `FITNESS_SUPABASE_URL` and `FITNESS_SUPABASE_PUBLISHABLE_KEY` as runtime environment variables. Use the Supabase browser publishable key beginning with `sb_publishable_`. Run `supabase/schema.sql` in that project's SQL editor and allow the deployed app origin as an email-auth redirect. Keep email/passwordless auth enabled.
+
+The simulator uses a single age for both inputs. Each benchmark uses records of that exact age with at least five values. A classifier trains on that exact age only, requires at least 30 records and eight per class, and is shown when its cross-validated accuracy exceeds the majority baseline. The Docker demo generates fictional cohorts for ages 18?80. The original dataset is too small for most exact-age comparisons.

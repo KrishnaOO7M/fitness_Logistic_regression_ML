@@ -19,12 +19,33 @@ export type Report = {
   target: string
   metrics: Record<string, { accuracy: Stat; balanced_accuracy: Stat }>
 }
-type Prediction = { label: 0 | 1; outside_training_range: (keyof Inputs)[] }
-export type Comparison = { baseline: Prediction; scenario: Prediction; model_id: string }
+type Prediction = { label: 0 | 1 | null; outside_training_range: (keyof Inputs)[] }
+export type Comparison = {
+  baseline: Prediction
+  scenario: Prediction
+  model_id: string
+  cohort: {
+    age: number
+    sample_size: number
+    benchmarks: Partial<Record<keyof Inputs, {median: number; count: number}>>
+    accuracy: number | null
+    baseline_accuracy: number | null
+  }
+}
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
-export const supabase = url && key ? createClient(url, key) : null
+export let supabase = url && key ? createClient(url, key) : null
+
+export async function configureAuth() {
+  if (supabase) return
+  try {
+    const config = await api<{supabase_url: string; supabase_key: string}>('config', {signal: AbortSignal.timeout(4000)})
+    if (config.supabase_url && config.supabase_key) supabase = createClient(config.supabase_url, config.supabase_key)
+  } catch {
+    // The guest experience remains available when cloud configuration cannot be reached.
+  }
+}
 
 export const labels: Record<keyof Inputs, string> = {
   Age: 'Age', Daily_Steps: 'Daily steps', Workout_Hours: 'Workout (hours)',

@@ -45,6 +45,24 @@ def test_flags_extrapolation(client):
     assert "Daily_Steps" in result.json()["scenario"]["outside_training_range"]
 
 
+def test_comparison_uses_exact_age_and_rejects_mixed_ages(client):
+    body = {"baseline": {**CHECK_IN, "Age": 20}, "scenario": {**CHECK_IN, "Age": 20}}
+    result = client.post("/api/compare", json=body).json()
+    assert result["cohort"]["age"] == 20
+    assert result["cohort"]["sample_size"] == 72
+    assert result["cohort"]["benchmarks"]["Daily_Steps"]["count"] == 72
+    body["scenario"]["Age"] = 21
+    assert client.post("/api/compare", json=body).status_code == 422
+
+
+def test_unseen_age_has_no_benchmark_or_prediction(client):
+    body = {"baseline": {**CHECK_IN, "Age": 100}, "scenario": {**CHECK_IN, "Age": 100}}
+    result = client.post("/api/compare", json=body).json()
+    assert result["cohort"]["sample_size"] == 0
+    assert result["cohort"]["benchmarks"] == {}
+    assert result["baseline"]["label"] is None
+
+
 def test_missing_model(tmp_path):
     with TestClient(create_app(tmp_path / "missing.joblib")) as client:
         assert client.get("/api/model").json()["available"] is False

@@ -14,6 +14,7 @@ from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+from backend.cohorts import fit_cohorts
 from backend.schema import CATEGORICAL, NUMERIC
 
 
@@ -56,7 +57,9 @@ def train(csv_path, output, source):
         }
 
     model = variants[1][1].fit(data[NUMERIC + CATEGORICAL], y)
+    cohorts = fit_cohorts(data, pipeline)
     model_id = hashlib.sha256(csv_path.read_bytes() + Path(__file__).read_bytes()
+                              + Path(__file__).with_name("cohorts.py").read_bytes()
                               + sklearn.__version__.encode() + source.encode()).hexdigest()[:12]
     report = {"id": model_id, "source": source, "rows": len(data), "folds": 5,
               "target": "Fit_Status", "features": NUMERIC + CATEGORICAL, "metrics": metrics,
@@ -66,7 +69,7 @@ def train(csv_path, output, source):
               }}
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
-    joblib.dump({"model": model, "report": report}, temporary)
+    joblib.dump({"model": model, "report": report, "cohorts": cohorts}, temporary)
     temporary.replace(output)
     print(json.dumps(report, indent=2))
 

@@ -3,12 +3,18 @@ import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Session } from '@supabase/supabase-js'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { addEntry, compare, dateKey, demoEntries, example, formatDate, getModel, labels, listEntries, removeEntry, supabase } from './data'
+import { addEntry, compare, configureAuth, dateKey, demoEntries, example, formatDate, getModel, labels, listEntries, removeEntry, supabase } from './data'
 import type { Comparison, Entry, Inputs, Report } from './data'
 import './style.css'
 
 type Page = 'Overview' | 'Check-in' | 'Simulator' | 'Model'
 type Metric = 'Daily_Steps' | 'Sleep_Hours' | 'Workout_Hours' | 'Water_Intake_Liters'
+type Focus = 'movement' | 'recovery' | 'routine'
+const focusOptions = [
+  {id: 'movement', title: 'Move more', description: 'Follow your daily steps', metric: 'Daily_Steps', icon: 'pulse'},
+  {id: 'recovery', title: 'Rest better', description: 'Follow your sleep hours', metric: 'Sleep_Hours', icon: 'info'},
+  {id: 'routine', title: 'Train consistently', description: 'Follow your workout time', metric: 'Workout_Hours', icon: 'check'},
+] as const
 const metrics: Metric[] = ['Daily_Steps', 'Sleep_Hours', 'Workout_Hours', 'Water_Intake_Liters']
 const numeric = [
   ['Age', 18, 100, 1], ['Daily_Steps', 0, 100000, 1], ['Workout_Hours', 0, 24, 0.01],
@@ -27,9 +33,9 @@ function Icon({name}: {name: keyof typeof iconPaths}) {
   return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={iconPaths[name]}/></svg>
 }
 
-function Fields({value, onChange}: {value: Inputs; onChange: (value: Inputs) => void}) {
+function Fields({value, onChange, hideAge = false}: {value: Inputs; onChange: (value: Inputs) => void; hideAge?: boolean}) {
   return <div className="fields">
-    {numeric.map(([field, min, max, step]) => <label key={field}>{labels[field]}
+    {numeric.filter(([field]) => !hideAge || field !== 'Age').map(([field, min, max, step]) => <label key={field}>{labels[field]}
       <input type="number" required min={min} max={max} step={step}
         value={Number.isNaN(value[field]) ? '' : value[field]}
         onChange={event => onChange({...value, [field]: event.target.valueAsNumber})}/>
@@ -48,6 +54,8 @@ function Fields({value, onChange}: {value: Inputs; onChange: (value: Inputs) => 
 function App() {
   const [page, setPage] = useState<Page>('Overview')
   const [entries, setEntries] = useState<Entry[]>([])
+  const [historyOwner, setHistoryOwner] = useState<string>()
+  const [focus, setFocus] = useState<Focus>('movement')
   const [examples, setExamples] = useState(true)
   const [metric, setMetric] = useState<Metric>('Daily_Steps')
   const [session, setSession] = useState<Session | null>(null)
@@ -72,10 +80,24 @@ function App() {
   const [baselineName, setBaselineName] = useState('Example check-in')
   const requestId = useRef(0)
   const accountId = session?.user.id
-  const baselineAccuracy = report?.metrics['Majority baseline'].accuracy.mean
-  const servedAccuracy = report?.metrics['Habits and age (served)'].accuracy.mean
-  const demo = entries.length === 0 && examples
-  const visible = demo ? demoEntries() : entries
+  const ownEntries = accountId === historyOwner ? entries : []
+  const demo = !accountId && ownEntries.length === 0 && examples
+  const visible = demo ? demoEntries() : ownEntries
+  const journal = demo ? visible : ownEntries
+  const selectedFocus = focusOptions.find(option => option.id === focus) ?? focusOptions[0]
+  const focusDelta = journal.length < 2 ? null : Number((journal[0].inputs[selectedFocus.metric] - journal[1].inputs[selectedFocus.metric]).toFixed(2))
+  const days = new Set(journal.map(entry => entry.logged_on))
+  function daysAgo(offset: number) {
+    const date = new Date()
+    date.setDate(date.getDate() - offset)
+    return dateKey(date)
+  }
+  const lastSeven = journal.filter(entry => entry.logged_on >= daysAgo(6) && entry.logged_on <= daysAgo(0))
+  const weeklyFocusAverage = lastSeven.length === 0 ? null : Number((lastSeven.reduce((total, entry) => total + entry.inputs[selectedFocus.metric], 0) / lastSeven.length).toFixed(2))
+  const weekCount = [...days].filter(day => day >= daysAgo(6) && day <= daysAgo(0)).length
+  const firstDay = days.has(daysAgo(0)) ? 0 : 1
+  let streak = 0
+  while (days.has(daysAgo(firstDay + streak))) streak += 1
   const recent = visible.slice(0, 7).reverse().map(entry => ({
     date: formatDate(entry.logged_on), value: entry.inputs[metric],
   }))
@@ -98,7 +120,7 @@ function App() {
     setHistoryLoading(true)
     setEntries([])
     listEntries(accountId)
-      .then(data => { if (active) setEntries(sortEntries(data)) })
+      .then(data => { if (active) { setEntries(sortEntries(data)); setHistoryOwner(accountId) } })
       .catch(() => { if (active) setError('Unable to load your check-ins.') })
       .finally(() => { if (active) setHistoryLoading(false) })
     return () => { active = false }
@@ -110,6 +132,38 @@ function App() {
       setModelMessage(data.available ? '' : 'The API is running. Train the model and restart the service to enable comparisons.')
     }).catch(() => setModelMessage('Unable to connect to the model API.'))
   }, [])
+
+  useEffect(() => {
+    const stored = accountId ? session?.user.user_metadata.fitness_focus : localStorage.getItem('fitness-habits-focus')
+    const option = focusOptions.find(item => item.id === stored) ?? focusOptions[0]
+    setFocus(option.id)
+    setMetric(option.metric)
+  }, [accountId, session?.user.user_metadata.fitness_focus])
+
+  useEffect(() => {
+    requestId.current += 1
+    setBaseline(example)
+    setScenario({...example, Daily_Steps: 9750, Sleep_Hours: 8})
+    setBaselineName('Example check-in')
+    setResult(null)
+    setDraft({...example, Age: NaN, Daily_Steps: NaN, Workout_Hours: NaN, Water_Intake_Liters: NaN, Sleep_Hours: NaN})
+    setPendingDelete(null)
+    setPage('Overview')
+    setError('')
+    setNotice('')
+  }, [accountId])
+
+  async function changeFocus(next: Focus) {
+    const option = focusOptions.find(item => item.id === next) ?? focusOptions[0]
+    setFocus(option.id)
+    setMetric(option.metric)
+    if (accountId && supabase) {
+      const {error} = await supabase.auth.updateUser({data: {fitness_focus: option.id}})
+      if (error) setError('Unable to sync your focus to your account.')
+    } else {
+      localStorage.setItem('fitness-habits-focus', option.id)
+    }
+  }
 
   function navigate(next: Page) {
     setPage(next)
@@ -208,7 +262,7 @@ function App() {
           <Icon name={icon}/>{item}</button>)}</nav>
       <div className="account">
         <span className="account-dot" />
-        <div><strong>{accountId ? 'Cloud history' : 'Local history'}</strong>
+        <div><strong>{accountId ? 'My account' : 'Guest history'}</strong>
           <small>{accountId ? session?.user.email : 'Saved in this browser'}</small>
           {supabase && <button className="text-button" disabled={busy || !authReady} onClick={async () => {
             if (accountId) {
@@ -218,12 +272,13 @@ function App() {
               setAuthOpen(!authOpen)
               setAuthFeedback('')
             }
-          }}>{accountId ? 'Sign out' : 'Sign in'}</button>}
+          }}>{accountId ? 'Sign out' : 'Sign in / create account'}</button>}
         </div>
       </div>
     </aside>
     <main>
       {authOpen && !accountId && <form className="panel sign-in" onSubmit={signIn}>
+        <p>Enter your email to sign in or create an account.</p>
         <label>Email address <input type="email" required value={email} onChange={event => setEmail(event.target.value)}/></label>
         <button className="primary" disabled={busy}>Send sign-in link</button>
         {authFeedback && <p role="status">{authFeedback}</p>}
@@ -231,8 +286,30 @@ function App() {
       {notice && <div className="notice" role="status">{notice}</div>}
       {error && <div className="error" role="alert">{error}</div>}
       {page === 'Overview' && <>
-        <header><div><h1>Your activity overview</h1><p>Track your habits and see what changes over time.</p></div>
-          <button className="primary" onClick={() => navigate('Check-in')}><Icon name="plus"/> New check-in</button></header>
+        <header className="wellness-hero">
+          <div><p className="hero-kicker">Your fitness journal</p>
+            <h1>{accountId ? 'Welcome back' : 'Make progress visible'}</h1>
+            <p>See your habits change, pick a focus, and bring saved check-ins into the simulator.</p></div>
+          <button className="primary" onClick={() => navigate('Check-in')}><Icon name="plus"/> New check-in</button>
+        </header>
+        {!accountId && supabase && <div className="demo-banner"><span>Sign in to keep a private history you can open on another device.</span>
+          <button className="text-button" onClick={() => {setAuthOpen(true); setAuthFeedback(''); window.scrollTo(0, 0)}}>Sign in</button></div>}
+        <section className="panel goals">
+          <div className="section-head"><div><h2>Your focus</h2><p>{demo ? 'The dashboard below uses example check-ins.' : 'Choose which habit to feature on your dashboard.'}</p></div></div>
+          <div className="focus-grid">{focusOptions.map(item =>
+            <button className={focus === item.id ? 'focus-option selected' : 'focus-option'} aria-pressed={focus === item.id}
+              key={item.id} onClick={() => void changeFocus(item.id)}>
+              <Icon name={item.icon}/><strong>{item.title}</strong><small>{item.description}</small>
+            </button>)}</div>
+          <div className="insight-grid">
+            <article><span>Check-ins this week</span><strong>{weekCount}</strong><small>Over the last seven calendar days</small></article>
+            <article><span>Current check-in streak</span><strong>{streak} {streak === 1 ? 'day' : 'days'}</strong><small>Consecutive dates with a check-in</small></article>
+            <article><span>{labels[selectedFocus.metric]} trend</span><strong>{focusDelta === null ? '—' : (focusDelta > 0 ? '+' : '') + focusDelta.toLocaleString()}</strong><small>Change between your two latest check-ins</small></article>
+          </div>
+          {weeklyFocusAverage !== null && <div className="weekly-insight">
+            <Icon name="pulse"/><div><strong>Your seven-day average</strong><p>{labels[selectedFocus.metric]} averaged {weeklyFocusAverage.toLocaleString()} across {lastSeven.length} logged {lastSeven.length === 1 ? 'check-in' : 'check-ins'}.</p></div>
+          </div>}
+        </section>
         {!historyLoading && demo && <div className="demo-banner"><span><strong>Example history</strong> · Save a check-in to start your own.</span>
           <button className="text-button" onClick={() => setExamples(false)}>Hide examples</button></div>}
         {historyLoading ? <section className="panel">Loading check-ins…</section> : visible.length ? <>
@@ -269,17 +346,26 @@ function App() {
         </form>
       </>}
       {page === 'Simulator' && <>
-        <header><div><h1>Habit simulator</h1><p>Compare two sets of inputs with the same classifier.</p></div></header>
+        <header><div><h1>Habit simulator</h1><p>See how two sets of habits compare with records at your exact age.</p></div></header>
         {modelMessage && <div className="demo-banner" role="status">{modelMessage}</div>}
         {report?.source === 'synthetic' && <div className="demo-banner">Demo model trained on fictional data.</div>}
-        {servedAccuracy !== undefined && baselineAccuracy !== undefined && servedAccuracy <= baselineAccuracy &&
-          <div className="demo-banner"><span><strong>Educational comparison.</strong> The classifier averaged {(servedAccuracy * 100).toFixed(0)}% accuracy in cross-validation. The majority baseline scored {(baselineAccuracy * 100).toFixed(0)}%.</span></div>}
         <form onSubmit={runComparison}>
+          <div className="panel age-lock">
+            <label>Comparison age<input type="number" required min={18} max={100} step={1} value={Number.isNaN(baseline.Age) ? '' : baseline.Age}
+              onChange={event => {
+                const age = event.target.valueAsNumber
+                setBaseline(current => ({...current, Age: age}))
+                setScenario(current => ({...current, Age: age}))
+                clearComparison()
+              }}/></label>
+            <div><strong>{Number.isNaN(baseline.Age) ? 'Choose an age' : 'Exact age ' + baseline.Age}</strong>
+              <p>Both scenarios use this age. Benchmarks and any model prediction come from records at this age only.</p></div>
+          </div>
           <div className="sim-grid">
-            <section className="panel"><h2>Baseline</h2><p>{baselineName}</p><Fields value={baseline} onChange={value => {
+            <section className="panel"><h2>Baseline</h2><p>{baselineName}</p><Fields hideAge value={baseline} onChange={value => {
               setBaseline(value); setBaselineName('Edited baseline'); clearComparison()
             }}/></section>
-            <section className="panel"><h2>Scenario</h2><p>Edit the values you want to compare.</p><Fields value={scenario} onChange={value => {
+            <section className="panel"><h2>Scenario</h2><p>Edit the values you want to compare.</p><Fields hideAge value={scenario} onChange={value => {
               setScenario(value); clearComparison()
             }}/></section>
           </div>
@@ -287,13 +373,25 @@ function App() {
             <button className="secondary" type="button" onClick={() => {setScenario({...baseline}); clearComparison()}}>Copy baseline</button></div>
         </form>
         {result && <section className="panel result" aria-live="polite">
-          <h2>{result.baseline.label === result.scenario.label ? 'Same classification' : 'Classification changed'}</h2>
-          <p>These labels describe the model’s response to the entered values.</p>
-          <div className="sim-grid">{(['baseline', 'scenario'] as const).map(side => <div className="prediction" key={side}>
-            <span>{side === 'baseline' ? 'Baseline' : 'Scenario'}</span>
-            <strong>{result[side].label === 1 ? 'Fit' : 'Not Fit'}</strong>
-            {result[side].outside_training_range.length > 0 && <small>Outside training ranges: {result[side].outside_training_range.map(field => labels[field]).join(', ')}</small>}
-          </div>)}</div>
+          <div className="section-head"><div><h2>Age {result.cohort.age} comparison</h2>
+            <p>{result.cohort.sample_size} matching {result.cohort.sample_size === 1 ? 'record' : 'records'} in {report?.source === 'synthetic' ? 'fictional demo data' : 'the training dataset'}.</p></div></div>
+          {Object.keys(result.cohort.benchmarks).length ? <div className="table-wrap">
+            <table><thead><tr><th>Habit</th><th>Baseline</th><th>Scenario</th><th>Age {result.cohort.age} median</th></tr></thead>
+              <tbody>{metrics.map(field => {
+                const benchmark = result.cohort.benchmarks[field]
+                return <tr key={field}><th scope="row">{labels[field]}</th><td>{baseline[field].toLocaleString()}</td>
+                  <td>{scenario[field].toLocaleString()}</td><td>{benchmark ? benchmark.median.toLocaleString() + ' (n=' + benchmark.count + ')' : 'Insufficient data'}</td></tr>
+              })}</tbody>
+            </table>
+          </div> : <p>There aren’t enough records at this exact age to display a benchmark. Try again when more records are available.</p>}
+          {result.baseline.label === null || result.scenario.label === null ? <p>An exact-age classifier is unavailable for this age. Your two sets of inputs can still be compared above when a benchmark is available.</p>
+            : <div className="sim-grid">{(['baseline', 'scenario'] as const).map(side => <div className="prediction" key={side}>
+                <span>{side === 'baseline' ? 'Baseline' : 'Scenario'}</span>
+                <strong>{result[side].label === 1 ? 'Fit' : 'Not Fit'}</strong>
+              </div>)}</div>}
+          {result.cohort.accuracy !== null && result.cohort.baseline_accuracy !== null &&
+            <p>Exact-age model validation: {(result.cohort.accuracy * 100).toFixed(0)}% accuracy. Majority baseline: {(result.cohort.baseline_accuracy * 100).toFixed(0)}%.</p>}
+          <p>Dataset medians describe the sample. Set personal goals in your dashboard.</p>
         </section>}
       </>}
       {page === 'Model' && <>
@@ -309,11 +407,13 @@ function App() {
                 <td key={i}>{(stat.mean * 100).toFixed(1)}% ± {(stat.std * 100).toFixed(1)} pp</td>)}
             </tr>)}</tbody>
           </table></div>
-          <p>Health score and gender are evaluated separately when available. The simulator uses the habits-and-age model.</p>
+          <p>Health score and gender are evaluated separately when available. These figures describe the all-ages evaluation. The simulator evaluates a separate classifier for each exact age when there is enough data.</p>
         </section>}
       </>}
     </main>
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<App/>)
+const root = createRoot(document.getElementById('root')!)
+root.render(<main aria-busy="true">Opening Fitness Habits…</main>)
+void configureAuth().finally(() => root.render(<App/>))

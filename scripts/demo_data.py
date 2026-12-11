@@ -9,13 +9,14 @@ import pandas as pd
 
 def generate(path):
     rng = np.random.default_rng(12)
-    n = 160
+    ages = np.repeat(np.arange(18, 81), 72)
+    n = len(ages)
     steps = rng.integers(2200, 15500, n)
     sleep = np.round(rng.uniform(4, 9.5, n), 1)
     workouts = np.round(rng.uniform(0, 3.5, n), 1)
     signal = (steps - 8500) / 3500 + (sleep - 6.8) + (workouts - 1.6) / 2 + rng.normal(0, 1.2, n)
     rows = pd.DataFrame({
-        "Age": rng.integers(18, 59, n), "Daily_Steps": steps, "Sleep_Hours": sleep,
+        "Age": ages, "Daily_Steps": steps, "Sleep_Hours": sleep,
         "Workout_Hours": workouts, "Water_Intake_Liters": np.round(rng.uniform(1, 4, n), 1),
         "Diet_Type": rng.choice(["Healthy", "Moderate", "Unhealthy"], n),
         "Stress_Level": rng.choice(["Low", "Medium", "High"], n),
