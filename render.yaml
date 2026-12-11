@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: fitness-habits
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/model
+    dockerfilePath: ./Dockerfile
