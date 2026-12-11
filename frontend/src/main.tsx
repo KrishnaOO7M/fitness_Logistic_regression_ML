@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Session } from '@supabase/supabase-js'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { addEntry, compare, configureAuth, dateKey, demoEntries, example, formatDate, getModel, labels, listEntries, removeEntry, supabase } from './data'
+import { addEntry, compare, configureAuth, dateKey, demoEntries, example, formatDate, getModel, githubEnabled, labels, listEntries, removeEntry, supabase } from './data'
 import type { Comparison, Entry, Inputs, Report } from './data'
 import './style.css'
 
@@ -240,6 +240,22 @@ function App() {
     }
   }
 
+  async function signInWithGitHub() {
+    if (!supabase) return
+    setBusy(true)
+    try {
+      const {error} = await supabase.auth.signInWithOAuth({
+        provider: 'github',
+        options: {redirectTo: window.location.origin},
+      })
+      if (error) setAuthFeedback(error.message)
+    } catch {
+      setAuthFeedback('Unable to open GitHub sign-in.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function signIn(event: FormEvent) {
     event.preventDefault()
     if (!supabase) return
@@ -278,9 +294,10 @@ function App() {
     </aside>
     <main>
       {authOpen && !accountId && <form className="panel sign-in" onSubmit={signIn}>
-        <p>Enter your email to sign in or create an account.</p>
-        <label>Email address <input type="email" required value={email} onChange={event => setEmail(event.target.value)}/></label>
-        <button className="primary" disabled={busy}>Send sign-in link</button>
+        <p>{githubEnabled ? 'Continue with GitHub to access your history on another device.' : 'Enter your email to receive a sign-in link.'}</p>
+        {githubEnabled && <button type="button" className="primary" disabled={busy} onClick={() => void signInWithGitHub()}>Continue with GitHub</button>}
+        {!githubEnabled && <label>Email address <input type="email" required value={email} onChange={event => setEmail(event.target.value)}/></label>}
+        {!githubEnabled && <button className="primary" disabled={busy}>Send sign-in link</button>}
         {authFeedback && <p role="status">{authFeedback}</p>}
       </form>}
       {notice && <div className="notice" role="status">{notice}</div>}

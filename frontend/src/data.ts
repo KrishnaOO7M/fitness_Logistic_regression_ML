@@ -37,13 +37,25 @@ const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY
 export let supabase = url && key ? createClient(url, key) : null
 
+export let githubEnabled = false
+
 export async function configureAuth() {
-  if (supabase) return
   try {
-    const config = await api<{supabase_url: string; supabase_key: string}>('config', {signal: AbortSignal.timeout(4000)})
-    if (config.supabase_url && config.supabase_key) supabase = createClient(config.supabase_url, config.supabase_key)
+    let authUrl = url
+    let authKey = key
+    if (!supabase) {
+      const config = await api<{supabase_url: string; supabase_key: string}>('config', {signal: AbortSignal.timeout(4000)})
+      authUrl = config.supabase_url
+      authKey = config.supabase_key
+      if (authUrl && authKey) supabase = createClient(authUrl, authKey)
+    }
+    if (!authUrl || !authKey) return
+    const settings = await fetch(new URL('/auth/v1/settings', authUrl), {
+      headers: {apikey: authKey}, signal: AbortSignal.timeout(4000),
+    })
+    if (settings.ok) githubEnabled = (await settings.json()).external?.github === true
   } catch {
-    // The guest experience remains available when cloud configuration cannot be reached.
+    // Keep the site usable if cloud configuration cannot be reached.
   }
 }
 
